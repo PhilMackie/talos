@@ -19,17 +19,15 @@ VAULT_TALOS_DIR = os.path.dirname(VAULT_ROUTINES_DIR.rstrip('/'))
 ROTATION_STATE_PATH = os.path.join(VAULT_TALOS_DIR, 'rotation_state.json')
 SESSION_LOG_PATH = os.path.join(VAULT_TALOS_DIR, 'session_log.md')
 STREAK_LOG_PATH = os.path.join(VAULT_TALOS_DIR, 'streak.md')
-MUAY_THAI_LOG_PATH = os.path.join(VAULT_TALOS_DIR, 'muay_thai_log.md')
+CUSTOM_EXERCISE_LOG_PATH = os.path.join(VAULT_TALOS_DIR, 'muay_thai_log.md')
 STREAK_STATUS_PATH = os.path.join(VAULT_TALOS_DIR, 'streak_status.json')
 
 STREAK_WEEKLY_MINIMUM = 3
 STREAK_WEEKLY_GOAL = 4
 STREAK_ENTRY_RE = re.compile(r'^-\s+(\d{4}-\d{2}-\d{2})\s+—\s+(.*)$')
+CUSTOM_EXERCISE_HEADING_RE = re.compile(r'^##\s+\d{4}-\d{2}-\d{2}\s+—\s+(.+)$')
 
-ROTATION = [
-    'arms-a', 'back-shoulders-a', 'chest-a', 'legs-a',
-    'arms-b', 'back-shoulders-b', 'chest-b', 'legs-b',
-]
+ROTATION = ['full-body-a', 'full-body-b']
 
 DEBUG_SLUG = 'debug'
 ALT_DEBUG_SLUG = 'alt-debug'
@@ -188,15 +186,36 @@ def append_session_log(routine):
         f.write(build_session_log_entry(routine) + '\n')
 
 
-def append_muay_thai_log(notes):
-    if not os.path.exists(MUAY_THAI_LOG_PATH):
-        with open(MUAY_THAI_LOG_PATH, 'w') as f:
-            f.write('# Talos — Muay Thai Log\n\n')
-    with open(MUAY_THAI_LOG_PATH, 'a') as f:
-        f.write(f"## {date.today().isoformat()}\n\n{notes.strip()}\n\n---\n\n")
+def append_custom_exercise_log(exercise, notes, entry_date=None):
+    entry_date = entry_date or date.today()
+    if not os.path.exists(CUSTOM_EXERCISE_LOG_PATH):
+        with open(CUSTOM_EXERCISE_LOG_PATH, 'w') as f:
+            f.write('# Talos — Custom Exercise Log\n\n')
+    with open(CUSTOM_EXERCISE_LOG_PATH, 'a') as f:
+        f.write(f"## {entry_date.isoformat()} — {exercise}\n\n{notes.strip()}\n\n---\n\n")
 
 
-def append_streak_entry(title):
+def load_custom_exercise_names():
+    """Distinct exercise names from past custom-exercise log entries, most
+    recently used first, for the suggestion list on the logging form."""
+    if not os.path.exists(CUSTOM_EXERCISE_LOG_PATH):
+        return []
+    names = []
+    seen = set()
+    with open(CUSTOM_EXERCISE_LOG_PATH) as f:
+        for line in f:
+            m = CUSTOM_EXERCISE_HEADING_RE.match(line.strip())
+            if m:
+                name = m.group(1).strip()
+                if name not in seen:
+                    seen.add(name)
+                    names.append(name)
+    names.reverse()
+    return names
+
+
+def append_streak_entry(title, entry_date=None):
+    entry_date = entry_date or date.today()
     if not os.path.exists(STREAK_LOG_PATH):
         with open(STREAK_LOG_PATH, 'w') as f:
             f.write(
@@ -207,7 +226,7 @@ def append_streak_entry(title):
                 '---\n\n'
             )
     with open(STREAK_LOG_PATH, 'a') as f:
-        f.write(f'- {date.today().isoformat()} — {title}\n')
+        f.write(f'- {entry_date.isoformat()} — {title}\n')
     write_streak_status()
 
 
@@ -258,6 +277,7 @@ def inject_streak():
         'streak_count': count,
         'streak_minimum': STREAK_WEEKLY_MINIMUM,
         'streak_goal': STREAK_WEEKLY_GOAL,
+        'today': date.today().isoformat(),
     }
 
 
@@ -290,7 +310,10 @@ def index():
     routines.sort(key=lambda r: order_index.get(r['slug'], len(order)))
     for r in routines:
         r['is_next'] = r['slug'] == next_slug
-    return render_template('index.html', routines=routines)
+    return render_template(
+        'index.html', routines=routines,
+        custom_exercise_names=load_custom_exercise_names(),
+    )
 
 
 @app.route('/routine/<slug>')
@@ -367,14 +390,24 @@ def rotation_complete():
     return jsonify({'next_slug': load_next_slug()})
 
 
-@app.route('/muay-thai/log', methods=['POST'])
-def muay_thai_log():
+@app.route('/custom-exercise/log', methods=['POST'])
+def custom_exercise_log():
     data = request.get_json(force=True)
+    exercise = (data.get('exercise') or '').strip()
     notes = (data.get('notes') or '').strip()
-    if not notes:
+    if not exercise or not notes:
         abort(400)
-    append_muay_thai_log(notes)
-    append_streak_entry('Muay Thai')
+    raw_date = (data.get('date') or '').strip()
+    entry_date = date.today()
+    if raw_date:
+        try:
+            entry_date = date.fromisoformat(raw_date)
+        except ValueError:
+            abort(400)
+        if entry_date > date.today():
+            abort(400)
+    append_custom_exercise_log(exercise, notes, entry_date)
+    append_streak_entry(exercise, entry_date)
     return jsonify({'ok': True})
 
 

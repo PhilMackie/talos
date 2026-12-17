@@ -24,13 +24,31 @@
   </div>
 {% endif %}
 
-<section class="muay-thai-section">
-  <h2 class="section-title">Muay Thai</h2>
-  <div class="notes-card">
-    <label class="field-label" for="muay-thai-notes">Session notes</label>
-    <textarea class="field-input notes-textarea" id="muay-thai-notes" rows="4" placeholder="Rounds, drills, sparring notes…"></textarea>
-    <button type="button" class="finish-btn" data-role="log-muay-thai">Log Muay Thai Session</button>
-    <div class="save-status" data-role="muay-thai-status"></div>
+<section class="custom-exercise-section">
+  <div class="custom-exercise-toggle-row">
+    <button type="button" class="debug-session-btn" data-role="toggle-custom-exercise">+ Custom Exercise</button>
+  </div>
+  <div class="notes-card custom-exercise-card" data-role="custom-exercise-card" hidden>
+    <div class="field-row">
+      <label class="field-label" for="custom-exercise-name">Exercise</label>
+      <input class="field-input" id="custom-exercise-name" list="custom-exercise-names"
+             placeholder="Muay Thai, Strongman, Long Hike…" autocomplete="off">
+      <datalist id="custom-exercise-names">
+        {% for name in custom_exercise_names %}
+        <option value="{{ name }}">
+        {% endfor %}
+      </datalist>
+    </div>
+    <div class="field-row">
+      <label class="field-label" for="custom-exercise-date">Date</label>
+      <input class="field-input" type="date" id="custom-exercise-date" max="{{ today }}" value="{{ today }}">
+    </div>
+    <div class="field-row">
+      <label class="field-label" for="custom-exercise-notes">Session notes</label>
+      <textarea class="field-input notes-textarea" id="custom-exercise-notes" rows="4" placeholder="Rounds, drills, distance, how it felt…"></textarea>
+    </div>
+    <button type="button" class="finish-btn" data-role="log-custom-exercise">Log Session</button>
+    <div class="save-status" data-role="custom-exercise-status"></div>
   </div>
 </section>
 
@@ -49,25 +67,46 @@ document.querySelectorAll('[data-role="mark-next"]').forEach(btn => {
   });
 });
 
-const muayThaiBtn = document.querySelector('[data-role="log-muay-thai"]');
-if (muayThaiBtn) {
-  muayThaiBtn.addEventListener('click', () => {
-    const textarea = document.getElementById('muay-thai-notes');
-    const status = document.querySelector('[data-role="muay-thai-status"]');
+const toggleCustomExerciseBtn = document.querySelector('[data-role="toggle-custom-exercise"]');
+const customExerciseCard = document.querySelector('[data-role="custom-exercise-card"]');
+if (toggleCustomExerciseBtn && customExerciseCard) {
+  toggleCustomExerciseBtn.addEventListener('click', () => {
+    customExerciseCard.hidden = !customExerciseCard.hidden;
+    if (!customExerciseCard.hidden) {
+      document.getElementById('custom-exercise-name').focus();
+    }
+  });
+}
+
+const logCustomExerciseBtn = document.querySelector('[data-role="log-custom-exercise"]');
+if (logCustomExerciseBtn) {
+  logCustomExerciseBtn.addEventListener('click', () => {
+    const nameInput = document.getElementById('custom-exercise-name');
+    const dateInput = document.getElementById('custom-exercise-date');
+    const textarea = document.getElementById('custom-exercise-notes');
+    const status = document.querySelector('[data-role="custom-exercise-status"]');
+    const exercise = nameInput.value.trim();
+    const date = dateInput.value;
     const notes = textarea.value.trim();
+    if (!exercise) {
+      status.textContent = 'Name the exercise first.';
+      return;
+    }
     if (!notes) {
       status.textContent = 'Add some notes first.';
       return;
     }
-    muayThaiBtn.disabled = true;
-    fetch('/muay-thai/log', {
+    logCustomExerciseBtn.disabled = true;
+    fetch('/custom-exercise/log', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({notes}),
+      body: JSON.stringify({exercise, notes, date}),
     }).then(r => {
-      muayThaiBtn.disabled = false;
+      logCustomExerciseBtn.disabled = false;
       if (r.ok) {
+        nameInput.value = '';
         textarea.value = '';
+        dateInput.value = dateInput.max;
         status.textContent = 'Logged — nice work.';
         setTimeout(() => location.reload(), 900);
       } else {
